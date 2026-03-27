@@ -44,24 +44,46 @@ class ResolveRequest(BaseModel):
 
 # --- Helper Functions ---
 
-def get_parser_type(filename: str) -> str:
+def get_parser_type(filename: str, content_sample: str = "") -> str:
     """
-    Determines document type from filename.
+    Determines document type from filename AND content.
 
     Args:
         filename: name of the uploaded file
+        content_sample: first page text for content-based detection
 
     Returns:
         'ipc', 'item', or 'unknown'
     """
     filename_upper = filename.upper()
 
+    # Filename-based detection first
     if "AIPC" in filename_upper or "IPC" in filename_upper:
         return "ipc"
-    elif "ITEM" in filename_upper:
+    if "ITEM" in filename_upper:
         return "item"
-    else:
-        return "unknown"
+
+    # Content-based detection as fallback
+    if content_sample:
+        content_upper = content_sample.upper()
+
+        # ITEM documents have Q100/Q200/Q300/Q400 columns
+        if "Q300" in content_upper and "Q400" in content_upper:
+            return "item"
+
+        # IPC documents have these specific phrases
+        ipc_indicators = [
+            "ILLUSTRATED PARTS CATALOG",
+            "UNITS PER ASSY",
+            "NOMENCLATURE",
+            "PART NUMBER",
+            "ITEM"
+        ]
+        matches = sum(1 for ind in ipc_indicators if ind in content_upper)
+        if matches >= 3:
+            return "ipc"
+
+    return "unknown"
 
 
 # --- API Endpoints ---
@@ -81,18 +103,14 @@ def root():
 async def upload_document(file: UploadFile = File(...)):
     """
     Upload a PDF document, parse it and add to search index.
-
-    Accepts: PDF files (IPC or ITEM documents)
-    Returns: parsing summary with number of parts found
     """
-    # Validate file type
     if not file.filename.endswith(".pdf"):
         raise HTTPException(
             status_code=400,
             detail="Only PDF files are accepted"
         )
 
-    # Save uploaded file to documents directory
+    # Save uploaded file
     save_path = settings.DOCUMENTS_DIR / file.filename
 
     with open(save_path, "wb") as f:
@@ -100,13 +118,22 @@ async def upload_document(file: UploadFile = File(...)):
 
     print(f"Saved uploaded file: {save_path}")
 
-    # Determine document type
-    doc_type = get_parser_type(file.filename)
+    # Extract first page text for content-based detection
+    from app.parsers.pdf_extractor import extract_text_from_pdf
+    try:
+        doc_data = extract_text_from_pdf(str(save_path))
+        content_sample = doc_data["pages"][0]["text"] if doc_data["pages"] else ""
+    except Exception:
+        content_sample = ""
+
+    # Determine document type using filename AND content
+    doc_type = get_parser_type(file.filename, content_sample)
 
     if doc_type == "unknown":
         raise HTTPException(
             status_code=400,
-            detail="Could not determine document type. Filename must contain 'AIPC', 'IPC' or 'ITEM'"
+            detail=f"Could not determine document type for '{file.filename}'. "
+                   f"Please ensure it is an IPC or ITEM manual."
         )
 
     # Parse the document
@@ -115,19 +142,17 @@ async def upload_document(file: UploadFile = File(...)):
             result = parse_ipc_with_llm(str(save_path))
             documents = result["parts"]
             count = result["total_parts"]
-
         elif doc_type == "item":
             result = parse_item_with_llm(str(save_path))
             documents = result["tools"]
             count = result["total_tools"]
-
     except Exception as e:
         raise HTTPException(
             status_code=500,
             detail=f"Failed to parse document: {str(e)}"
         )
 
-    # Add to vector store
+    # Add to vector store (appends, doesn't replace)
     store.add_documents(documents)
     store.save()
 

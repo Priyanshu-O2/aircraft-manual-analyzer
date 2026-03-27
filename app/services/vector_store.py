@@ -88,10 +88,10 @@ class VectorStore:
         text = " ".join(str(p) for p in parts if p)
         return text.strip()
 
-
     def add_documents(self, documents: list) -> None:
         """
         Adds a list of parsed parts/tools to the FAISS index.
+        Appends to existing index if one already exists.
 
         Args:
             documents: list of part or tool dictionaries
@@ -105,7 +105,7 @@ class VectorStore:
         # Build search texts for all documents
         texts = [self._build_search_text(doc) for doc in documents]
 
-        # Convert all texts to vectors at once (faster than one by one)
+        # Convert all texts to vectors at once
         vectors = self.model.encode(
             texts,
             convert_to_numpy=True,
@@ -114,22 +114,21 @@ class VectorStore:
         )
         vectors = vectors.astype(np.float32)
 
-        # Get the vector dimension (number of numbers per vector)
         dimension = vectors.shape[1]
-        print(f"Vector dimension: {dimension}")
 
-        # Create FAISS index
-        # IndexFlatL2 = exact search using L2 (Euclidean) distance
-        # Good for our size — fast enough and always finds exact nearest neighbors
-        self.index = faiss.IndexFlatL2(dimension)
+        if self.index is None:
+            # Create new index
+            print(f"Creating new index with dimension {dimension}")
+            self.index = faiss.IndexFlatL2(dimension)
+            self.metadata = []
 
-        # Add all vectors to the index
+        # Append vectors to existing index
         self.index.add(vectors)
 
-        # Store metadata (original part data)
-        self.metadata = documents
+        # Append metadata
+        self.metadata.extend(documents)
 
-        print(f"Added {self.index.ntotal} vectors to FAISS index")
+        print(f"Index now has {self.index.ntotal} vectors total")
 
 
     def search(self, query: str, top_k: int = 5) -> list:
