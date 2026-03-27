@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APIS — Aircraft Parts Intelligence System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #000;
+    --surface: #0a0a0a;
+    --surface2: #111;
+    --surface3: #1a1a1a;
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.14);
+    --text: #f5f5f7;
+    --text2: #a1a1a6;
+    --text3: #6e6e73;
+    --accent: #2997ff;
+    --accent2: #0071e3;
+    --success: #30d158;
+    --warning: #ffd60a;
+    --danger: #ff453a;
+    --radius: 16px;
+    --radius-sm: 10px;
+    --mono: 'DM Mono', monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Ambient background */
+  body::before {
+    content: '';
+    position: fixed;
+    top: -40%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 800px;
+    height: 600px;
+    background: radial-gradient(ellipse, rgba(41,151,255,0.07) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Nav */
+  nav {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 40px;
+    height: 52px;
+    background: rgba(0,0,0,0.72);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .nav-logo {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
+    color: var(--text);
+  }
+
+  .nav-logo span { color: var(--accent); }
+
+  .nav-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text3);
+    font-family: var(--mono);
+  }
+
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--success);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* Main layout */
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 60px 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Hero */
+  .hero {
+    text-align: center;
+    margin-bottom: 64px;
+    animation: fadeUp 0.6s ease both;
+  }
+
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    background: rgba(41,151,255,0.1);
+    border: 1px solid rgba(41,151,255,0.2);
+    border-radius: 100px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--accent);
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    margin-bottom: 24px;
+  }
+
+  .hero h1 {
+    font-size: clamp(36px, 5vw, 52px);
+    font-weight: 300;
+    letter-spacing: -1.5px;
+    line-height: 1.1;
+    color: var(--text);
+    margin-bottom: 16px;
+  }
+
+  .hero h1 strong {
+    font-weight: 600;
+    background: linear-gradient(135deg, #fff 0%, #a1a1a6 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero p {
+    font-size: 17px;
+    color: var(--text2);
+    font-weight: 300;
+    line-height: 1.6;
+    max-width: 480px;
+    margin: 0 auto;
+  }
+
+  /* Stats row */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    margin-bottom: 48px;
+    animation: fadeUp 0.6s 0.1s ease both;
+  }
+
+  .stat {
+    background: var(--surface);
+    padding: 24px;
+    text-align: center;
+  }
+
+  .stat-value {
+    font-size: 32px;
+    font-weight: 600;
+    letter-spacing: -1px;
+    color: var(--text);
+    font-family: var(--mono);
+    margin-bottom: 4px;
+  }
+
+  .stat-label {
+    font-size: 12px;
+    color: var(--text3);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  /* Section */
+  .section {
+    margin-bottom: 32px;
+    animation: fadeUp 0.6s ease both;
+  }
+
+  .section:nth-child(3) { animation-delay: 0.15s; }
+  .section:nth-child(4) { animation-delay: 0.2s; }
+  .section:nth-child(5) { animation-delay: 0.25s; }
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .section-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    flex-shrink: 0;
+  }
+
+  .icon-upload { background: rgba(41,151,255,0.12); }
+  .icon-search { background: rgba(48,209,88,0.12); }
+  .icon-resolve { background: rgba(255,214,10,0.12); }
+
+  .section-title {
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--text);
+    letter-spacing: -0.3px;
+  }
+
+  .section-desc {
+    font-size: 13px;
+    color: var(--text3);
+  }
+
+  /* Card */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    transition: border-color 0.2s;
+  }
+
+  .card:focus-within {
+    border-color: var(--border2);
+  }
+
+  /* Upload zone */
+  .upload-zone {
+    border: 1.5px dashed var(--border2);
+    border-radius: var(--radius-sm);
+    padding: 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+  }
+
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(41,151,255,0.04);
+  }
+
+  .upload-zone input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .upload-icon {
+    font-size: 32px;
+    margin-bottom: 12px;
+    display: block;
+    opacity: 0.6;
+  }
+
+  .upload-zone h3 {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 6px;
+  }
+
+  .upload-zone p {
+    font-size: 13px;
+    color: var(--text3);
+  }
+
+  .upload-zone .accent { color: var(--accent); }
+
+  /* Input field */
+  .input-group {
+    display: flex;
+    gap: 10px;
+  }
+
+  .input-field {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 12px 16px;
+    font-size: 15px;
+    font-family: var(--mono);
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.2s;
+    letter-spacing: 0.3px;
+  }
+
+  .input-field::placeholder { color: var(--text3); font-family: 'DM Sans', sans-serif; letter-spacing: 0; }
+  .input-field:focus { border-color: var(--accent); }
+
+  /* Button */
+  .btn {
+    padding: 12px 22px;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    border: none;
+    transition: all 0.15s;
+    white-space: nowrap;
+    font-family: 'DM Sans', sans-serif;
+  }
+
+  .btn-primary {
+    background: var(--accent2);
+    color: #fff;
+  }
+
+  .btn-primary:hover { background: #0077ed; transform: translateY(-1px); }
+  .btn-primary:active { transform: translateY(0); }
+
+  .btn-primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Results */
+  .results-area {
+    margin-top: 20px;
+  }
+
+  .result-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    margin-bottom: 8px;
+    transition: border-color 0.2s;
+    animation: fadeUp 0.3s ease both;
+  }
+
+  .result-item:hover { border-color: var(--border2); }
+
+  .result-rank {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--surface3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text3);
+    flex-shrink: 0;
+    font-family: var(--mono);
+  }
+
+  .result-body { flex: 1; min-width: 0; }
+
+  .result-pn {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--accent);
+    margin-bottom: 3px;
+  }
+
+  .result-name {
+    font-size: 14px;
+    color: var(--text);
+    margin-bottom: 5px;
+    font-weight: 400;
+  }
+
+  .result-meta {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .meta-tag {
+    font-size: 11px;
+    font-family: var(--mono);
+    color: var(--text3);
+    background: var(--surface3);
+    padding: 2px 8px;
+    border-radius: 4px;
+  }
+
+  .result-score {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text3);
+    flex-shrink: 0;
+  }
+
+  /* Resolve result */
+  .resolve-result {
+    padding: 24px;
+    border-radius: var(--radius-sm);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    margin-top: 20px;
+    animation: fadeUp 0.3s ease both;
+  }
+
+  .resolve-qty {
+    font-size: 56px;
+    font-weight: 600;
+    letter-spacing: -2px;
+    font-family: var(--mono);
+    color: var(--text);
+    line-height: 1;
+    margin-bottom: 8px;
+  }
+
+  .resolve-source {
+    font-size: 13px;
+    color: var(--text3);
+    margin-bottom: 20px;
+  }
+
+  .resolve-source span {
+    color: var(--success);
+    font-weight: 500;
+  }
+
+  .breakdown-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--text3);
+    margin-bottom: 10px;
+    font-weight: 500;
+  }
+
+  .breakdown-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--surface3);
+    margin-bottom: 4px;
+    font-size: 12px;
+    font-family: var(--mono);
+  }
+
+  .breakdown-row-left { color: var(--text2); }
+  .breakdown-row-right { color: var(--text); font-weight: 500; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 32px;
+    left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    border-radius: 100px;
+    padding: 12px 24px;
+    font-size: 14px;
+    color: var(--text);
+    backdrop-filter: blur(20px);
+    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    z-index: 1000;
+    white-space: nowrap;
+  }
+
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .toast.success { border-color: rgba(48,209,88,0.3); }
+  .toast.error { border-color: rgba(255,69,58,0.3); }
+
+  /* Loading spinner */
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(255,255,255,0.2);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 8px;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Progress bar */
+  .progress-bar {
+    height: 2px;
+    background: var(--surface3);
+    border-radius: 1px;
+    margin-top: 16px;
+    overflow: hidden;
+    display: none;
+  }
+
+  .progress-bar.active { display: block; }
+
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 1px;
+    width: 0%;
+    transition: width 0.3s ease;
+    animation: progress-indeterminate 1.5s ease-in-out infinite;
+  }
+
+  @keyframes progress-indeterminate {
+    0% { width: 0%; margin-left: 0%; }
+    50% { width: 60%; margin-left: 20%; }
+    100% { width: 0%; margin-left: 100%; }
+  }
+
+  /* Empty state */
+  .empty-state {
+    text-align: center;
+    padding: 40px;
+    color: var(--text3);
+    font-size: 14px;
+  }
+
+  /* Divider */
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 20px 0;
+  }
+
+  /* Animations */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Uploaded files list */
+  .file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    background: rgba(41,151,255,0.1);
+    border: 1px solid rgba(41,151,255,0.2);
+    border-radius: 100px;
+    font-size: 12px;
+    color: var(--accent);
+    font-family: var(--mono);
+    margin: 4px 4px 4px 0;
+    animation: fadeUp 0.2s ease both;
+  }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--surface2);
+    padding: 4px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 20px;
+  }
+
+  .tab {
+    flex: 1;
+    padding: 8px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    color: var(--text3);
+    font-family: 'DM Sans', sans-serif;
+    transition: all 0.2s;
+    text-align: center;
+  }
+
+  .tab.active {
+    background: var(--surface3);
+    color: var(--text);
+  }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-logo">APIS <span>·</span> Aircraft Parts Intelligence</div>
+  <div class="nav-status">
+    <div class="status-dot"></div>
+    <span id="nav-index-count">Loading...</span>
+  </div>
+</nav>
+
+<div class="container">
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="hero-badge">✦ Powered by LLaMA 3.1</div>
+    <h1><strong>Find any aircraft part,</strong><br>instantly.</h1>
+    <p>Upload IPC and ITEM manuals, then search and resolve quantities across all documents in seconds.</p>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-value" id="stat-indexed">—</div>
+      <div class="stat-label">Vectors Indexed</div>
+    </div>
+    <div class="stat">
+      <div class="stat-value" id="stat-docs">—</div>
+      <div class="stat-label">Documents</div>
+    </div>
+    <div class="stat">
+      <div class="stat-value" id="stat-status">—</div>
+      <div class="stat-label">System Status</div>
+    </div>
+  </div>
+
+  <!-- Upload Section -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-icon icon-upload">📄</div>
+      <div>
+        <div class="section-title">Upload Manual</div>
+        <div class="section-desc">IPC or ITEM documents · PDF format</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="upload-zone" id="upload-zone">
+        <input type="file" id="file-input" accept=".pdf" multiple>
+        <span class="upload-icon">⬆</span>
+        <h3>Drop your PDF here</h3>
+        <p>or <span class="accent">click to browse</span> · IPC and ITEM documents supported</p>
+      </div>
+      <div id="file-chips" style="margin-top: 12px;"></div>
+      <div class="progress-bar" id="upload-progress">
+        <div class="progress-fill"></div>
+      </div>
+      <div id="upload-result" class="results-area"></div>
+    </div>
+  </div>
+
+  <!-- Search & Resolve with Tabs -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-icon icon-search">🔍</div>
+      <div>
+        <div class="section-title">Search & Resolve</div>
+        <div class="section-desc">Find parts by name or resolve exact quantities</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="tabs">
+        <button class="tab active" onclick="switchTab('search')">Search by name</button>
+        <button class="tab" onclick="switchTab('resolve')">Resolve quantity</button>
+      </div>
+
+      <!-- Search Tab -->
+      <div class="tab-panel active" id="tab-search">
+        <div class="input-group">
+          <input
+            class="input-field"
+            id="search-input"
+            type="text"
+            placeholder="e.g. washer flat, tail support stand, landing gear..."
+            onkeydown="if(event.key==='Enter') doSearch()"
+          >
+          <button class="btn btn-primary" onclick="doSearch()" id="search-btn">Search</button>
+        </div>
+        <div id="search-results" class="results-area"></div>
+      </div>
+
+      <!-- Resolve Tab -->
+      <div class="tab-panel" id="tab-resolve">
+        <div class="input-group">
+          <input
+            class="input-field"
+            id="resolve-input"
+            type="text"
+            placeholder="e.g. AN960D10L, GSB0700010, NAS1304-10..."
+            onkeydown="if(event.key==='Enter') doResolve()"
+          >
+          <button class="btn btn-primary" onclick="doResolve()" id="resolve-btn">Resolve</button>
+        </div>
+        <div id="resolve-result" class="results-area"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+  const API = 'http://localhost:8080';
+  let uploadedFiles = [];
+
+  // --- Utilities ---
+
+  function showToast(msg, type = '') {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = `toast ${type} show`;
+    setTimeout(() => t.classList.remove('show'), 3000);
+  }
+
+  function setLoading(btnId, loading, label = 'Search') {
+    const btn = document.getElementById(btnId);
+    btn.disabled = loading;
+    btn.innerHTML = loading ? `<span class="spinner"></span> Working…` : label;
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach((t, i) => {
+      t.classList.toggle('active', (i === 0 && name === 'search') || (i === 1 && name === 'resolve'));
+    });
+    document.getElementById('tab-search').classList.toggle('active', name === 'search');
+    document.getElementById('tab-resolve').classList.toggle('active', name === 'resolve');
+  }
+
+  // --- Load system status ---
+
+  async function loadStatus() {
+    try {
+      const res = await fetch(`${API}/`);
+      const data = await res.json();
+      document.getElementById('stat-indexed').textContent = data.indexed_documents.toLocaleString();
+      document.getElementById('stat-docs').textContent = uploadedFiles.length || '—';
+      document.getElementById('stat-status').textContent = 'Online';
+      document.getElementById('nav-index-count').textContent = `${data.indexed_documents} vectors`;
+    } catch {
+      document.getElementById('stat-status').textContent = 'Offline';
+      document.getElementById('nav-index-count').textContent = 'Server offline';
+    }
+  }
+
+  loadStatus();
+
+  // --- Upload ---
+
+  const zone = document.getElementById('upload-zone');
+
+  zone.addEventListener('dragover', e => {
+    e.preventDefault();
+    zone.classList.add('drag-over');
+  });
+
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('drag-over');
+    const files = Array.from(e.dataTransfer.files).filter(f => f.name.endsWith('.pdf'));
+    if (files.length) uploadFiles(files);
+  });
+
+  document.getElementById('file-input').addEventListener('change', e => {
+    const files = Array.from(e.target.files);
+    if (files.length) uploadFiles(files);
+  });
+
+  async function uploadFiles(files) {
+    const progress = document.getElementById('upload-progress');
+    const resultArea = document.getElementById('upload-result');
+    const chips = document.getElementById('file-chips');
+
+    progress.classList.add('active');
+    resultArea.innerHTML = '';
+
+    for (const file of files) {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      resultArea.innerHTML += `<div class="result-item">
+        <div class="result-rank">⏳</div>
+        <div class="result-body">
+          <div class="result-pn">${file.name}</div>
+          <div class="result-name">Uploading and parsing...</div>
+        </div>
+      </div>`;
+
+      try {
+        const res = await fetch(`${API}/upload`, { method: 'POST', body: formData });
+        const data = await res.json();
+
+        if (res.ok) {
+          uploadedFiles.push(file.name);
+          chips.innerHTML += `<span class="file-chip">✓ ${file.name}</span>`;
+          resultArea.innerHTML = `<div class="result-item">
+            <div class="result-rank" style="color:var(--success)">✓</div>
+            <div class="result-body">
+              <div class="result-pn">${data.file_name}</div>
+              <div class="result-name">${data.items_parsed} items parsed · ${data.document_type.toUpperCase()} document</div>
+              <div class="result-meta">
+                <span class="meta-tag">Total indexed: ${data.total_indexed}</span>
+              </div>
+            </div>
+          </div>`;
+          showToast(`✓ ${file.name} parsed successfully`, 'success');
+        } else {
+          resultArea.innerHTML = `<div class="result-item">
+            <div class="result-rank" style="color:var(--danger)">✗</div>
+            <div class="result-body">
+              <div class="result-name" style="color:var(--danger)">${data.detail}</div>
+            </div>
+          </div>`;
+          showToast(`Error: ${data.detail}`, 'error');
+        }
+      } catch (err) {
+        showToast('Cannot reach server. Is it running?', 'error');
+      }
+    }
+
+    progress.classList.remove('active');
+    loadStatus();
+  }
+
+  // --- Search ---
+
+  async function doSearch() {
+    const query = document.getElementById('search-input').value.trim();
+    if (!query) return;
+
+    setLoading('search-btn', true, 'Search');
+    const area = document.getElementById('search-results');
+    area.innerHTML = '';
+
+    try {
+      const res = await fetch(`${API}/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, top_k: 8 })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        area.innerHTML = `<div class="empty-state">${data.detail}</div>`;
+        return;
+      }
+
+      if (data.total_results === 0) {
+        area.innerHTML = `<div class="empty-state">No parts found for "${query}"</div>`;
+        return;
+      }
+
+      area.innerHTML = `<div style="font-size:12px;color:var(--text3);margin-bottom:12px;font-family:var(--mono)">${data.total_results} results for "${query}"</div>`;
+
+      data.results.forEach((r, i) => {
+        const pn = r.part_number || r.tool_part_number || '—';
+        const name = r.nomenclature || '—';
+        const qty = r.quantity || r.q300_qty || '—';
+        const source = r.source_file || '';
+        const score = (r.similarity_score * 100).toFixed(0);
+        const type = r.part_number ? 'IPC' : 'ITEM';
+
+        area.innerHTML += `<div class="result-item" style="animation-delay:${i * 0.05}s">
+          <div class="result-rank">${i + 1}</div>
+          <div class="result-body">
+            <div class="result-pn">${pn}</div>
+            <div class="result-name">${name}</div>
+            <div class="result-meta">
+              <span class="meta-tag">${type}</span>
+              <span class="meta-tag">Qty: ${qty}</span>
+              <span class="meta-tag">${source.replace('Q300.AIPC[74].', '')}</span>
+            </div>
+          </div>
+          <div class="result-score">${score}%</div>
+        </div>`;
+      });
+
+    } catch {
+      showToast('Cannot reach server', 'error');
+    } finally {
+      setLoading('search-btn', false, 'Search');
+    }
+  }
+
+  // --- Resolve ---
+
+  async function doResolve() {
+    const part_number = document.getElementById('resolve-input').value.trim();
+    if (!part_number) return;
+
+    setLoading('resolve-btn', true, 'Resolve');
+    const area = document.getElementById('resolve-result');
+    area.innerHTML = '';
+
+    try {
+      const res = await fetch(`${API}/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ part_number })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        area.innerHTML = `<div class="empty-state">${data.detail}</div>`;
+        return;
+      }
+
+      const qtyColor = data.final_quantity === '0' ? 'var(--text3)' :
+                       data.source.includes('ITEM') ? 'var(--warning)' : 'var(--text)';
+
+      let breakdownHTML = '';
+      if (data.ipc_quantities && data.ipc_quantities.length > 0) {
+        breakdownHTML = `
+          <div class="divider"></div>
+          <div class="breakdown-title">IPC Breakdown</div>
+          ${data.ipc_quantities.map(q => `
+            <div class="breakdown-row">
+              <span class="breakdown-row-left">Fig ${q.figure} · Item ${q.item_number} · ${q.source_file.replace('Q300.AIPC[74].', '')}</span>
+              <span class="breakdown-row-right">× ${q.quantity}</span>
+            </div>
+          `).join('')}
+          ${data.ipc_total > 0 ? `
+            <div class="breakdown-row" style="margin-top:4px;background:var(--surface2)">
+              <span class="breakdown-row-left" style="color:var(--text)">Total from IPC</span>
+              <span class="breakdown-row-right" style="color:var(--accent)">× ${data.ipc_total}</span>
+            </div>
+          ` : ''}
+        `;
+      }
+
+      area.innerHTML = `<div class="resolve-result">
+        <div style="font-size:12px;color:var(--text3);font-family:var(--mono);margin-bottom:16px">${part_number}</div>
+        <div class="resolve-qty" style="color:${qtyColor}">${data.final_quantity}</div>
+        <div class="resolve-source">
+          Source: <span>${data.source}</span>
+          · ${data.all_matches} document match${data.all_matches !== 1 ? 'es' : ''}
+        </div>
+        ${breakdownHTML}
+      </div>`;
+
+    } catch {
+      showToast('Cannot reach server', 'error');
+    } finally {
+      setLoading('resolve-btn', false, 'Resolve');
+    }
+  }
+</script>
+</body>
+</html>
