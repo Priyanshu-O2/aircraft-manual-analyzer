@@ -77,10 +77,11 @@ def get_parser_type(filename: str, content_sample: str = "") -> str:
             "UNITS PER ASSY",
             "NOMENCLATURE",
             "PART NUMBER",
-            "ITEM"
+            "ATTACHING PARTS",
+            "FIGURE",
         ]
         matches = sum(1 for ind in ipc_indicators if ind in content_upper)
-        if matches >= 3:
+        if matches >= 2:
             return "ipc"
 
     return "unknown"
@@ -101,16 +102,9 @@ def root():
 
 @app.post("/upload")
 async def upload_document(file: UploadFile = File(...)):
-    """
-    Upload a PDF document, parse it and add to search index.
-    """
     if not file.filename.endswith(".pdf"):
-        raise HTTPException(
-            status_code=400,
-            detail="Only PDF files are accepted"
-        )
+        raise HTTPException(status_code=400, detail="Only PDF files are accepted")
 
-    # Save uploaded file
     save_path = settings.DOCUMENTS_DIR / file.filename
 
     with open(save_path, "wb") as f:
@@ -118,15 +112,16 @@ async def upload_document(file: UploadFile = File(...)):
 
     print(f"Saved uploaded file: {save_path}")
 
-    # Extract first page text for content-based detection
+    # Extract text for content-based detection
     from app.parsers.pdf_extractor import extract_text_from_pdf
     try:
         doc_data = extract_text_from_pdf(str(save_path))
-        content_sample = doc_data["pages"][0]["text"] if doc_data["pages"] else ""
+        content_sample = " ".join(
+            page["text"] for page in doc_data["pages"]
+        )
     except Exception:
         content_sample = ""
 
-    # Determine document type using filename AND content
     doc_type = get_parser_type(file.filename, content_sample)
 
     if doc_type == "unknown":
@@ -147,21 +142,27 @@ async def upload_document(file: UploadFile = File(...)):
             documents = result["tools"]
             count = result["total_tools"]
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to parse document: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"Failed to parse: {str(e)}")
 
-    # Add to vector store (appends, doesn't replace)
-    store.add_documents(documents)
-    store.save()
+    # Always add to index — VectorStore handles duplicate prevention
+    # but we always need to index on fresh server start
+    if store.is_already_indexed(file.filename) and store.index is not None:
+        print(f"  Already indexed and index exists — skipping vector build")
+    else:
+        # Either not indexed yet, or server restarted and index is empty
+        if store.is_already_indexed(file.filename):
+            print(f"  Server restarted — re-indexing {file.filename}")
+        store.add_documents(documents, source_file=file.filename)
+        store.save()
+
+    total = store.index.ntotal if store.index else 0
 
     return {
         "status": "success",
         "file_name": file.filename,
         "document_type": doc_type,
         "items_parsed": count,
-        "total_indexed": store.index.ntotal
+        "total_indexed": total
     }
 
 

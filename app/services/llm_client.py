@@ -35,7 +35,7 @@ def ask_llm(prompt: str, system_prompt: str = "") -> str:
         model=settings.LLM_MODEL_NAME,
         messages=messages,
         temperature=0,
-        max_tokens=4096  # increase from 4096 to 8192 to 16384
+        max_tokens=4096
     )
 
     return response.choices[0].message.content
