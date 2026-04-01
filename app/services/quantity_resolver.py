@@ -1,5 +1,7 @@
+import logging
 from app.services.vector_store import VectorStore
 
+logger = logging.getLogger(__name__)
 
 def is_real_quantity(qty: str) -> bool:
     """
@@ -53,57 +55,51 @@ def is_part_number_match(query_pn: str, result_pn: str) -> bool:
 
     # Exact match
     if norm_query == norm_result:
+        logger.debug(f"Exact match: {query_pn} == {result_pn}")
         return True
 
     # One contains the other (handles partial matches)
-    if norm_query in norm_result or norm_result in norm_query:
+    if norm_query in norm_result:
+        logger.debug(f"Partial match: {query_pn} is in {result_pn}")
+        return True
+    
+    if norm_result in norm_query:
+        logger.debug(f"Partial match: {result_pn} is in {query_pn}")
         return True
 
+    logger.debug(f"No match: {query_pn} vs {result_pn}")
     return False
 
 
 def resolve_quantity(part_number: str, store: VectorStore) -> dict:
     """
-    Resolves the final quantity for a part number by:
-    1. Searching all documents for this part
-    2. Separating IPC and ITEM results
-    3. Applying priority: ITEM Q300 → IPC aggregated → 0
-
-    Args:
-        part_number: the part number to resolve
-        store: the VectorStore instance to search
-
-    Returns:
-        Dictionary with resolution details
+    Resolves the final quantity for a part number.
+    Priority: ITEM Q300 → IPC aggregated → AMM → 0
     """
-    # Search with higher top_k to cast wider net
-    # Also lower similarity threshold for short part numbers
     results = store.search(part_number, top_k=20)
 
-    # Separate results by document type
     ipc_matches = []
     item_matches = []
+    amm_matches = []
 
     for result in results:
-        # Get part number from result
         result_pn = (
             result.get("part_number") or
             result.get("tool_part_number", "")
         )
 
-        # Check part number match (exact or near-exact)
         if not is_part_number_match(part_number, result_pn):
             continue
 
         # Separate by document type
-        if "part_number" in result:
-            ipc_matches.append(result)
+        if result.get("doc_type") == "AMM":
+            amm_matches.append(result)
         elif "tool_part_number" in result:
             item_matches.append(result)
+        elif "part_number" in result:
+            ipc_matches.append(result)
 
-    # --- Apply priority logic ---
-
-    # Priority 1: ITEM Q300 quantity
+    # Priority 1: ITEM Q300
     item_quantity = "0"
     item_source = ""
     for match in item_matches:
@@ -113,7 +109,7 @@ def resolve_quantity(part_number: str, store: VectorStore) -> dict:
             item_source = match.get("source_file", "")
             break
 
-    # Priority 2: IPC aggregated quantity
+    # Priority 2: IPC aggregated
     ipc_quantities = []
     ipc_total = 0
     for match in ipc_matches:
@@ -127,6 +123,16 @@ def resolve_quantity(part_number: str, store: VectorStore) -> dict:
             })
             ipc_total += int(qty)
 
+    # Priority 3: AMM operational quantity
+    amm_quantity = "0"
+    amm_source = ""
+    for match in amm_matches:
+        qty = str(match.get("quantity", "0"))
+        if is_real_quantity(qty):
+            amm_quantity = qty
+            amm_source = match.get("source_file", "")
+            break
+
     # Apply final priority
     if is_real_quantity(item_quantity):
         final_quantity = item_quantity
@@ -134,6 +140,9 @@ def resolve_quantity(part_number: str, store: VectorStore) -> dict:
     elif ipc_total > 0:
         final_quantity = str(ipc_total)
         source = f"IPC (aggregated from {len(ipc_quantities)} occurrences)"
+    elif is_real_quantity(amm_quantity):
+        final_quantity = amm_quantity
+        source = f"AMM (operational) from {amm_source}"
     else:
         final_quantity = "0"
         source = "Not found in any document"
@@ -145,5 +154,6 @@ def resolve_quantity(part_number: str, store: VectorStore) -> dict:
         "item_quantity": item_quantity,
         "ipc_quantities": ipc_quantities,
         "ipc_total": ipc_total,
-        "all_matches": len(ipc_matches) + len(item_matches)
+        "amm_quantity": amm_quantity,
+        "all_matches": len(ipc_matches) + len(item_matches) + len(amm_matches)
     }

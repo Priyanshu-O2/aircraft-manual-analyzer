@@ -1,4 +1,5 @@
 import shutil
+import logging
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from pydantic import BaseModel
@@ -9,7 +10,10 @@ from app.services.item_llm_parser import parse_item_with_llm
 from app.services.quantity_resolver import resolve_quantity
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from app.services.amm_llm_parser import parse_amm_with_llm
 
+
+logger = logging.getLogger(__name__)
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -47,13 +51,6 @@ class ResolveRequest(BaseModel):
 def get_parser_type(filename: str, content_sample: str = "") -> str:
     """
     Determines document type from filename AND content.
-
-    Args:
-        filename: name of the uploaded file
-        content_sample: first page text for content-based detection
-
-    Returns:
-        'ipc', 'item', or 'unknown'
     """
     filename_upper = filename.upper()
 
@@ -62,6 +59,8 @@ def get_parser_type(filename: str, content_sample: str = "") -> str:
         return "ipc"
     if "ITEM" in filename_upper:
         return "item"
+    if "AMM" in filename_upper:
+        return "amm"
 
     # Content-based detection as fallback
     if content_sample:
@@ -71,17 +70,29 @@ def get_parser_type(filename: str, content_sample: str = "") -> str:
         if "Q300" in content_upper and "Q400" in content_upper:
             return "item"
 
-        # IPC documents have these specific phrases
+        # AMM indicators
+        amm_indicators = [
+            "AIRCRAFT MAINTENANCE MANUAL",
+            "EQUIPMENT AND MATERIALS",
+            "CAUTION:",
+            "WARNING:",
+            "QTY.",
+        ]
+        amm_matches = sum(1 for ind in amm_indicators if ind in content_upper)
+        if amm_matches >= 2:
+            return "amm"
+
+        # IPC indicators
         ipc_indicators = [
             "ILLUSTRATED PARTS CATALOG",
             "UNITS PER ASSY",
-            "NOMENCLATURE",
-            "PART NUMBER",
             "ATTACHING PARTS",
             "FIGURE",
+            "PART NUMBER",
+            "NOMENCLATURE",
         ]
-        matches = sum(1 for ind in ipc_indicators if ind in content_upper)
-        if matches >= 2:
+        ipc_matches = sum(1 for ind in ipc_indicators if ind in content_upper)
+        if ipc_matches >= 2:
             return "ipc"
 
     return "unknown"
@@ -110,7 +121,7 @@ async def upload_document(file: UploadFile = File(...)):
     with open(save_path, "wb") as f:
         shutil.copyfileobj(file.file, f)
 
-    print(f"Saved uploaded file: {save_path}")
+    logger.info(f"Saved uploaded file: {save_path}")
 
     # Extract text for content-based detection
     from app.parsers.pdf_extractor import extract_text_from_pdf
@@ -125,11 +136,14 @@ async def upload_document(file: UploadFile = File(...)):
     doc_type = get_parser_type(file.filename, content_sample)
 
     if doc_type == "unknown":
+        logger.warning(f"Could not determine document type for '{file.filename}'")
         raise HTTPException(
             status_code=400,
             detail=f"Could not determine document type for '{file.filename}'. "
                    f"Please ensure it is an IPC or ITEM manual."
         )
+
+    logger.info(f"Detected document type: {doc_type} for file: {file.filename}")
 
     # Parse the document
     try:
@@ -141,6 +155,10 @@ async def upload_document(file: UploadFile = File(...)):
             result = parse_item_with_llm(str(save_path))
             documents = result["tools"]
             count = result["total_tools"]
+        elif doc_type == "amm":
+            result = parse_amm_with_llm(str(save_path))
+            documents = result["tools"]
+            count = result["total_tools"]
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to parse: {str(e)}")
 
@@ -149,11 +167,13 @@ async def upload_document(file: UploadFile = File(...)):
     if store.is_already_indexed(file.filename) and store.index is not None:
         print(f"  Already indexed and index exists — skipping vector build")
     else:
-        # Either not indexed yet, or server restarted and index is empty
         if store.is_already_indexed(file.filename):
             print(f"  Server restarted — re-indexing {file.filename}")
         store.add_documents(documents, source_file=file.filename)
-        store.save()
+
+        # Register file with metadata (always update)
+    store.register_file(file.filename, doc_type, count)
+    store.save()
 
     total = store.index.ntotal if store.index else 0
 
@@ -180,6 +200,7 @@ def search_parts(request: SearchRequest):
             detail="No documents indexed yet. Upload documents first."
         )
 
+    logger.info(f"API Search request: query='{request.query}', top_k={request.top_k}")
     results = store.search(request.query, top_k=request.top_k)
 
     if not results:
@@ -211,6 +232,39 @@ def resolve_part_quantity(request: ResolveRequest):
             detail="No documents indexed yet. Upload documents first."
         )
 
+    logger.info(f"API Resolve request: part_number='{request.part_number}'")
     result = resolve_quantity(request.part_number, store)
 
     return result
+
+@app.get("/documents")
+def list_documents():
+    """
+    Returns a list of all indexed documents with metadata.
+
+    Returns:
+        List of indexed files with doc type, item count, and indexed date
+    """
+    files = store.get_indexed_files()
+
+    return {
+        "total_documents": len(files),
+        "total_vectors": store.index.ntotal if store.index else 0,
+        "documents": files
+    }
+
+@app.get("/documents")
+def list_documents():
+    """
+    Returns a list of all indexed documents with metadata.
+
+    Returns:
+        List of indexed files with doc_type, item_count, indexed_at
+    """
+    documents = store.get_indexed_files()
+
+    return {
+        "total_documents": len(documents),
+        "total_vectors": store.index.ntotal if store.index else 0,
+        "documents": documents
+    }

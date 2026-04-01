@@ -3,6 +3,7 @@ import pickle
 import numpy as np
 import faiss
 from pathlib import Path
+from datetime import datetime
 from sentence_transformers import SentenceTransformer
 from app.core.config import settings
 
@@ -27,44 +28,75 @@ class VectorStore:
         print("Embedding model loaded!")
         self.index = None
         self.metadata = []
-        # Track which files have been indexed
         self.indexed_files = self._load_indexed_files()
 
-    def _load_indexed_files(self) -> set:
-        """Loads the set of already indexed file names."""
+    def _load_indexed_files(self) -> dict:
+        """Loads the dictionary of already indexed files with metadata."""
         if INDEXED_FILES_PATH.exists():
             with open(INDEXED_FILES_PATH, "r") as f:
-                return set(json.load(f))
-        return set()
+                data = json.load(f)
+                # Handle old format (list) vs new format (dict)
+                if isinstance(data, list):
+                    # Migrate old format to new format
+                    return {name: {} for name in data}
+                return data
+        return {}
 
     def _save_indexed_files(self) -> None:
-        """Saves the set of indexed file names to disk."""
+        """Saves the dictionary of indexed files to disk."""
         with open(INDEXED_FILES_PATH, "w") as f:
-            json.dump(list(self.indexed_files), f)
+            json.dump(self.indexed_files, f, indent=2)
 
     def is_already_indexed(self, file_name: str) -> bool:
+        """Checks if a file has already been indexed."""
+        return file_name in self.indexed_files
+
+    def register_file(self, file_name: str, doc_type: str, item_count: int) -> None:
         """
-        Checks if a file has already been indexed.
+        Registers a file as indexed with metadata.
 
         Args:
             file_name: name of the PDF file
+            doc_type: 'ipc', 'item', or 'amm'
+            item_count: number of parts/tools extracted
+        """
+        from datetime import datetime
+        self.indexed_files[file_name] = {
+            "doc_type": doc_type,
+            "item_count": item_count,
+            "indexed_at": datetime.now().isoformat()
+        }
+
+    def get_indexed_files(self) -> list:
+        """
+        Returns list of all indexed files with metadata.
 
         Returns:
-            True if already indexed
+            List of dicts with file info
         """
-        return file_name in self.indexed_files
+        result = []
+        for file_name, meta in self.indexed_files.items():
+            result.append({
+                "file_name": file_name,
+                "doc_type": meta.get("doc_type", "unknown"),
+                "item_count": meta.get("item_count", 0),
+                "indexed_at": meta.get("indexed_at", "unknown")
+            })
+        # Sort by indexed_at newest first
+        result.sort(key=lambda x: x["indexed_at"], reverse=True)
+        return result
 
     def _build_search_text(self, part: dict) -> str:
         """Builds searchable text from a part or tool dictionary."""
         parts = []
-        if "part_number" in part:
-            parts.append(part.get("part_number", ""))
-            parts.append(part.get("nomenclature", ""))
-        elif "tool_part_number" in part:
+        if "tool_part_number" in part:
             parts.append(part.get("tool_part_number", ""))
             parts.append(part.get("vendor_part_number", ""))
             parts.append(part.get("nomenclature", ""))
             parts.append(part.get("ata_chapter", ""))
+        elif "part_number" in part:
+            parts.append(part.get("part_number", ""))
+            parts.append(part.get("nomenclature", ""))
         text = " ".join(str(p) for p in parts if p)
         return text.strip()
 
@@ -76,21 +108,12 @@ class VectorStore:
     def add_documents(self, documents: list, source_file: str = "") -> None:
         """
         Adds documents to the FAISS index.
-        Skips if this file was already indexed.
-
-        Args:
-            documents: list of part or tool dictionaries
-            source_file: filename of the source PDF
         """
         if not documents:
             print("No documents to add!")
             return
 
-        # Check for duplicates
-        if source_file and self.is_already_indexed(source_file):
-            print(f"  Skipping — {source_file} is already indexed!")
-            return
-
+        # Duplicate check is now handled in routes.py
         print(f"Building vectors for {len(documents)} items...")
 
         texts = [self._build_search_text(doc) for doc in documents]
@@ -109,13 +132,8 @@ class VectorStore:
             self.index = faiss.IndexFlatL2(dimension)
             self.metadata = []
 
-        # Append to existing index
         self.index.add(vectors)
         self.metadata.extend(documents)
-
-        # Mark this file as indexed
-        if source_file:
-            self.indexed_files.add(source_file)
 
         print(f"Index now has {self.index.ntotal} vectors total")
 
@@ -141,7 +159,7 @@ class VectorStore:
         return results
 
     def save(self) -> None:
-        """Saves index, metadata and indexed files list to disk."""
+        """Saves index, metadata and file registry to disk."""
         if self.index is None:
             return
 
@@ -151,7 +169,6 @@ class VectorStore:
             pickle.dump(self.metadata, f)
 
         self._save_indexed_files()
-
         print(f"Saved index with {self.index.ntotal} vectors")
 
     def load(self) -> bool:
@@ -165,9 +182,8 @@ class VectorStore:
         with open(METADATA_PATH, "rb") as f:
             self.metadata = pickle.load(f)
 
-        # Reload indexed files list
         self.indexed_files = self._load_indexed_files()
 
         print(f"Loaded index with {self.index.ntotal} vectors")
-        print(f"Already indexed files: {self.indexed_files}")
+        print(f"Indexed files: {list(self.indexed_files.keys())}")
         return True

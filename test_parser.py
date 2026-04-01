@@ -1,47 +1,52 @@
-from app.parsers.pdf_extractor import extract_text_from_pdf
+from app.services.vector_store import VectorStore
+from app.services.quantity_resolver import resolve_quantity
+from app.services.ipc_llm_parser import parse_ipc_with_llm
+from app.services.item_llm_parser import parse_item_with_llm
+from app.services.amm_llm_parser import parse_amm_with_llm
 
-result = extract_text_from_pdf("data/documents/ANTI COLLISION LIGHT POWER SUPPLY.pdf")
+# Load all documents
+print("Loading all documents...\n")
 
-for page in result["pages"]:
-    print(f"\n--- PAGE {page['page_number']} ---")
-    print(page["text"][:500])
+ipc_files = [
+    "data/documents/Q300.AIPC[74].AIPC32-41-00-06.pdf",
+    "data/documents/Q300.AIPC[74].AIPC53-40-00-35.pdf",
+    "data/documents/Q300.AIPC[74].AIPC57-51-00-05.pdf",
+]
 
+all_documents = []
 
+for path in ipc_files:
+    result = parse_ipc_with_llm(path)
+    all_documents.extend(result["parts"])
+    print(f"IPC: {result['total_parts']} parts — {result['file_name']}")
 
+item_result = parse_item_with_llm("data/documents/ITEM_Merged.pdf")
+all_documents.extend(item_result["tools"])
+print(f"ITEM: {item_result['total_tools']} tools")
 
+amm_result = parse_amm_with_llm("data/documents/Q300_AMM_Tooling_GSE_samples.pdf")
+all_documents.extend(amm_result["tools"])
+print(f"AMM: {amm_result['total_tools']} tools")
 
+# Build vector store
+store = VectorStore()
+store.add_documents(all_documents)
 
+print(f"\nTotal indexed: {store.index.ntotal} vectors")
 
-# from app.services.vector_store import VectorStore
-# from app.services.quantity_resolver import resolve_quantity
-#
-# # Load existing index
-# store = VectorStore()
-# store.load()
-#
-# print("=== QUANTITY RESOLUTION TESTS ===\n")
-#
-# test_parts = [
-#     "AN960D10L",
-#     "GSB0700010",
-#     "NAS1304-10",
-#     "DSC429",
-#     "MS21042-3",
-# ]
-#
-# for part_number in test_parts:
-#     result = resolve_quantity(part_number, store)
-#
-#     print(f"Part Number  : {result['part_number']}")
-#     print(f"Final Qty    : {result['final_quantity']}")
-#     print(f"Source       : {result['source']}")
-#     print(f"ITEM Q300    : {result['item_quantity']}")
-#     print(f"IPC matches  : {len(result['ipc_quantities'])}")
-#
-#     if result['ipc_quantities']:
-#         print("IPC breakdown:")
-#         for ipc in result['ipc_quantities']:
-#             print(f"  Fig {ipc['figure']} Item {ipc['item_number']}: "
-#                   f"qty={ipc['quantity']} ({ipc['source_file']})")
-#
-#     print()
+# Test resolution — GSB0700010 should come from ITEM (priority 1)
+print("\n=== QUANTITY RESOLUTION ACROSS ALL 3 DOC TYPES ===\n")
+
+test_parts = [
+    "GSB0700010",
+    "GSB0700008",
+    "GSB0700009",
+    "AN960D10L",
+]
+
+for pn in test_parts:
+    result = resolve_quantity(pn, store)
+    print(f"Part    : {result['part_number']}")
+    print(f"Qty     : {result['final_quantity']}")
+    print(f"Source  : {result['source']}")
+    print()
